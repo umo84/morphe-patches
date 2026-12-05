@@ -7,10 +7,12 @@ import com.android.tools.smali.dexlib2.Opcode
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.patch.bytecodePatch
-import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY
+import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
 import app.template.patches.shared.Constants.TELEGRAM_WEB_COMPATIBILITY
 import app.template.patches.telegram.DeleteMessagesByPushFingerprint
+import app.template.patches.telegram.Telegram1343DeleteMessagesByPushNormalFingerprint
+import app.template.patches.telegram.Telegram1343ProcessUpdateArrayNormalFingerprint
 import app.template.patches.telegram.MarkMessagesAsDeletedFingerprint2
 import app.template.patches.telegram.NotificationsControllerRemoveDeletedMessagesFingerprint
 import app.template.patches.telegram.NotificationsControllerRemoveDeletedMessagesPlusFingerprint
@@ -30,6 +32,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.Instruction
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
+import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.NarrowLiteralInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
@@ -100,13 +103,141 @@ val telegramAntiDeletePatch = bytecodePatch(
     description = "Ignores incoming remote deletion updates while leaving the local delete action path intact.",
 ) {
     compatibleWith(
-        TELEGRAM_COMPATIBILITY,
+        TELEGRAM_COMPATIBILITY_LATEST,
         TELEGRAM_PLUS_COMPATIBILITY,
         TELEGRAM_WEB_COMPATIBILITY,
     )
     dependsOn(telegramSpoofDependency())
 
     execute {
+        // Telegram 13.4.3 (build 74031, Google Play build). Names verified against the DEX:
+        //   d87 = MessagesController (X3 = processUpdateArray, a0 = deleteMessagesByPush)
+        //   bd6 = androidx LongSparseArray (f(J)Object = get, l(J)V = remove)
+        //   xk7 = NotificationsController (M(bd6, Z)V = removeDeletedMessagesFromNotifications)
+        val current1343UpdateMethod = Telegram1343ProcessUpdateArrayNormalFingerprint.methodOrNull
+        if (current1343UpdateMethod != null) {
+            val mapClass1343 = "Lbd6;"
+            val notificationOwner1343 = "Lxk7;"
+            val deleteFields1343 = setOf(
+                "Lorg/telegram/tgnet/tl/TL_update\$TL_updateDeleteMessages;",
+                "Lorg/telegram/tgnet/tl/TL_update\$TL_updateDeleteChannelMessages;",
+            )
+
+            fun registers1343(instruction: Instruction): List<Int>? = when (instruction) {
+                is FiveRegisterInstruction -> listOf(
+                    instruction.registerC, instruction.registerD, instruction.registerE,
+                    instruction.registerF, instruction.registerG,
+                ).take(instruction.registerCount)
+                is RegisterRangeInstruction ->
+                    (0 until instruction.registerCount).map { instruction.startRegister + it }
+                else -> null
+            }
+
+            // 1) Remote TL_updateDeleteMessages / TL_updateDeleteChannelMessages ID appends.
+            // In this build the register that holds the low half of the map key is overwritten by
+            // the `iget-object ...messages` that feeds addAll, so the old "replace addAll with
+            // map.remove(key)" trick would read a clobbered key. Instead, remove the per-dialog
+            // entry immediately BEFORE that iget (map + key registers are still intact there) and
+            // let addAll fill the now-orphaned list: nothing reaches the downstream delete map.
+            val updateInstructions1343 = requireNotNull(current1343UpdateMethod.implementation) {
+                "13.4.3 processUpdateArray has no implementation"
+            }.instructions.toList()
+            val appendIndexes1343 = updateInstructions1343.indices.filter { index ->
+                if (index < 2) return@filter false
+                val invoke = (updateInstructions1343[index] as? ReferenceInstruction)?.reference as? MethodReference
+                if (invoke?.definingClass != "Ljava/util/ArrayList;" || invoke.name != "addAll" ||
+                    invoke.parameterTypes != listOf("Ljava/util/Collection;") || invoke.returnType != "Z"
+                ) return@filter false
+                val field = (updateInstructions1343[index - 1] as? ReferenceInstruction)?.reference as? FieldReference
+                field?.name == "messages" && field.type == "Ljava/util/ArrayList;" &&
+                    field.definingClass in deleteFields1343
+            }
+            val matchedFields1343 = appendIndexes1343.mapNotNull { index ->
+                ((updateInstructions1343[index - 1] as? ReferenceInstruction)?.reference as? FieldReference)
+                    ?.definingClass
+            }
+            require(appendIndexes1343.size == 2 && matchedFields1343.toSet() == deleteFields1343) {
+                "Expected one normal and one channel remote-delete ID append in 13.4.3 processUpdateArray; " +
+                    "found ${appendIndexes1343.size} appends for ${matchedFields1343.joinToString()}"
+            }
+            appendIndexes1343.sortedDescending().forEach { addAllIndex ->
+                val igetIndex = addAllIndex - 1
+                val iget = updateInstructions1343[igetIndex]
+                require(iget.opcode == Opcode.IGET_OBJECT && iget is TwoRegisterInstruction) {
+                    "Expected iget-object feeding remote-delete addAll at instruction $igetIndex"
+                }
+                val lookupIndex = (igetIndex - 1 downTo 0).firstOrNull { candidate ->
+                    val reference = (updateInstructions1343[candidate] as? ReferenceInstruction)?.reference as? MethodReference
+                    reference?.definingClass == mapClass1343 && reference.name == "f" &&
+                        reference.parameterTypes == listOf("J") && reference.returnType == "Ljava/lang/Object;"
+                } ?: error("Could not resolve the delete-map lookup before addAll at instruction $addAllIndex")
+                val mapRegisters = registers1343(updateInstructions1343[lookupIndex])
+                require(mapRegisters != null && mapRegisters.size == 3 && mapRegisters.all { it <= 15 }) {
+                    "Unexpected delete-map lookup registers $mapRegisters at instruction $lookupIndex"
+                }
+                // The map and its wide key must survive until the iget.
+                val protectedRegisters = mapRegisters.toSet()
+                for (between in (lookupIndex + 1) until igetIndex) {
+                    val instruction = updateInstructions1343[between]
+                    if (instruction.opcode.setsRegister() && instruction is OneRegisterInstruction) {
+                        val written = if (instruction.opcode.setsWideRegister()) {
+                            setOf(instruction.registerA, instruction.registerA + 1)
+                        } else {
+                            setOf(instruction.registerA)
+                        }
+                        require(written.none { it in protectedRegisters }) {
+                            "Delete-map registers are overwritten before instruction $igetIndex; refusing unsafe hook"
+                        }
+                    }
+                }
+                val igetReference = (iget as ReferenceInstruction).reference as FieldReference
+                val removeCall = "invoke-virtual {v${mapRegisters[0]}, v${mapRegisters[1]}, v${mapRegisters[2]}}, " +
+                    "$mapClass1343->l(J)V"
+                val igetText = "iget-object v${iget.registerA}, v${iget.registerB}, " +
+                    "${igetReference.definingClass}->${igetReference.name}:${igetReference.type}"
+                // replaceInstruction keeps any branch label on this slot (the existing-entry path
+                // jumps straight to the iget), so both paths run the removal.
+                current1343UpdateMethod.replaceInstruction(igetIndex, removeCall + "\n" + igetText)
+            }
+
+            // 2) MESSAGE_DELETED push: deleteMessagesByPush queues the storage delete. Its only
+            // caller is the push handler, so it can safely return immediately.
+            requireNotNull(Telegram1343DeleteMessagesByPushNormalFingerprint.methodOrNull) {
+                "Failed to match 13.4.3 MessagesController.deleteMessagesByPush"
+            }.addInstructions(0, "return-void")
+
+            // 3) MESSAGE_DELETED push: drop the notification removal (false-flag call). The
+            // READ_REACTION branch calls the same method with true and is left intact.
+            val pushDeleteMethod1343 = requireNotNull(TelegramR8PushRemoteMessageDeleteFingerprint.methodOrNull) {
+                "Failed to match PushListenerController.lambda\$processRemoteMessage\$6(String, String, long)"
+            }
+            val pushInstructions1343 = requireNotNull(pushDeleteMethod1343.implementation) {
+                "PushListenerController remote-message handler has no implementation"
+            }.instructions.toList()
+            val notificationCalls1343 = pushInstructions1343.indices.filter { index ->
+                val reference = (pushInstructions1343[index] as? ReferenceInstruction)?.reference as? MethodReference
+                reference?.definingClass == notificationOwner1343 && reference.name == "M" &&
+                    reference.parameterTypes == listOf(mapClass1343, "Z") && reference.returnType == "V"
+            }
+            require(notificationCalls1343.size == 2) {
+                "Expected two 13.4.3 push notification-removal calls; found ${notificationCalls1343.size}"
+            }
+            val falseFlagCalls1343 = notificationCalls1343.filter { index ->
+                val registers = registers1343(pushInstructions1343[index]) ?: return@filter false
+                val flagRegister = registers.lastOrNull() ?: return@filter false
+                val previous = pushInstructions1343.getOrNull(index - 1) ?: return@filter false
+                val constant = previous as? NarrowLiteralInstruction ?: return@filter false
+                val destination = previous as? OneRegisterInstruction ?: return@filter false
+                previous.opcode == Opcode.CONST_4 && destination.registerA == flagRegister &&
+                    constant.narrowLiteral == 0
+            }
+            require(falseFlagCalls1343.size == 1) {
+                "Expected one false-flag delete notification call; found ${falseFlagCalls1343.size}"
+            }
+            pushDeleteMethod1343.replaceInstruction(falseFlagCalls1343.single(), "nop")
+            return@execute
+        }
+
         val currentR8UpdateMethods = listOf(
             Telegram1331ProcessUpdateArrayNormalFingerprint,
             Telegram1331ProcessUpdateArrayWebFingerprint,

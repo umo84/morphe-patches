@@ -10,7 +10,9 @@ import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
-import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY
+import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1343MessageObjectIsSecretMediaNormalFingerprint
+import app.template.patches.telegram.Telegram1343SecretMediaViewerCloseFingerprint
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
 import app.template.patches.shared.Constants.TELEGRAM_WEB_COMPATIBILITY
 import app.template.patches.telegram.Telegram1331MessageObjectIsSecretMediaNormalFingerprint
@@ -96,13 +98,14 @@ val telegramAntiDisappearingMediaPatch = bytecodePatch(
     description = "Keeps secret media in local storage after viewing without disabling Telegram's media viewer or read-state setup.",
 ) {
     compatibleWith(
-        TELEGRAM_COMPATIBILITY,
+        TELEGRAM_COMPATIBILITY_LATEST,
         TELEGRAM_PLUS_COMPATIBILITY,
         TELEGRAM_WEB_COMPATIBILITY,
     )
 
     execute {
         val currentR8Methods = listOf(
+            Telegram1343MessageObjectIsSecretMediaNormalFingerprint,
             Telegram1331MessageObjectIsSecretMediaNormalFingerprint,
             Telegram1331MessageObjectIsSecretMediaWebFingerprint,
             TelegramR8MessageObjectIsSecretMediaStaticNormalFingerprint,
@@ -131,7 +134,11 @@ val telegramAntiDisappearingMediaPatch = bytecodePatch(
 
         val current1331 = currentR8Methods.size == 1 &&
             currentR8Methods.single().name == "m5" &&
-            currentR8Methods.single().definingClass in setOf("Lorg/telegram/messenger/jj;", "Lorg/telegram/messenger/fj;")
+            currentR8Methods.single().definingClass in setOf(
+                "Lorg/telegram/messenger/jj;", "Lorg/telegram/messenger/fj;",
+                // Telegram 13.4.3 (build 74031) MessageObject.
+                "Lyz6;",
+            )
         require(
             current1331 || (currentR8Methods.size == 3 && legacyMethods.isEmpty()) ||
                 (currentR8Methods.isEmpty() && legacyMethods.size == 7)
@@ -149,6 +156,8 @@ val telegramAntiDisappearingMediaPatch = bytecodePatch(
             // existing current-R8 fingerprint. Do not register a second,
             // identical fingerprint for the same method.
             TelegramR8SecretMediaViewerCloseFingerprint,
+            // Telegram 13.4.3: same body, method renamed e(ZZ)Z -> c(ZZ)Z.
+            Telegram1343SecretMediaViewerCloseFingerprint,
             TelegramPlus13221R8SecretMediaViewerCloseFingerprint,
             TelegramPlusR8SecretMediaViewerCloseFingerprint,
         ).mapNotNull { it.methodOrNull }

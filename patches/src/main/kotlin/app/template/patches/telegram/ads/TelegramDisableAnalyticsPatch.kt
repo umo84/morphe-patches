@@ -3,7 +3,7 @@ package app.template.patches.telegram.ads
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
-import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY
+import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
 import app.template.patches.shared.Constants.TELEGRAM_WEB_COMPATIBILITY
 import app.template.patches.telegram.TelegramPrivacyAppCenterLogFingerprint
@@ -80,7 +80,7 @@ val telegramDisableAnalyticsPatch = bytecodePatch(
     default = false,
 ) {
     compatibleWith(
-        TELEGRAM_COMPATIBILITY,
+        TELEGRAM_COMPATIBILITY_LATEST,
         TELEGRAM_WEB_COMPATIBILITY,
         TELEGRAM_PLUS_COMPATIBILITY,
     )
@@ -139,6 +139,8 @@ val telegramDisableAnalyticsPatch = bytecodePatch(
             // Telegram/Web 13.2.1 ship Firebase Messaging/Installations for push and
             // phone-number verification, but do not bundle Firebase Analytics or
             // Crashlytics SDK classes and contain no App Center telemetry entry points.
+            // Telegram 13.4.3 (build 74031) is the same: only firebase messaging/installations/
+            // components are bundled (verified against its DEX), no analytics/crashlytics/App Center.
             // The dependent manifest patch above is therefore the complete, safe action
             // for these two packages; do not disable shared Firebase Messaging services.
         }

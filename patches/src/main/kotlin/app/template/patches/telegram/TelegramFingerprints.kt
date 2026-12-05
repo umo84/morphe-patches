@@ -2067,3 +2067,44 @@ val Telegram1343StoriesReadReceiptNormalFingerprint = Fingerprint(
 val Telegram1343FileLoadOperationUpdateParamsFingerprint = Fingerprint(
     definingClass = "Lv64;", name = "r", returnType = "V", parameters = emptyList(),
 )
+
+// ─── Anti-delete (13.4.3) ──────────────────────────────────────────────────────
+// MessagesController.processUpdateArray: contains the two remote-delete ID appends
+// (TL_updateDeleteMessages / TL_updateDeleteChannelMessages -> ArrayList.addAll) per dialog map bd6.
+//   bd6 = androidx LongSparseArray: f(J)Object = get, l(J)V = remove, xk7 = NotificationsController.
+val Telegram1343ProcessUpdateArrayNormalFingerprint = Fingerprint(
+    definingClass = "Ld87;", name = "X3", returnType = "Z",
+    parameters = listOf(
+        "Ljava/util/ArrayList;", "Ljava/util/ArrayList;", "Ljava/util/ArrayList;", "Z", "I",
+    ),
+)
+// MessagesController.deleteMessagesByPush(dialogId, channelId, ids): queues the storage delete (y27).
+// Its only caller is PushListenerController.lambda\$processRemoteMessage\$6 (MESSAGE_DELETED push).
+val Telegram1343DeleteMessagesByPushNormalFingerprint = Fingerprint(
+    definingClass = "Ld87;", name = "a0", returnType = "V",
+    parameters = listOf("J", "J", "Ljava/util/ArrayList;"),
+)
+
+// ─── Disable auto-update (13.4.3) ──────────────────────────────────────────────
+// MessagesController.checkPromoInfoInternal(boolean): the only user of TL_help_getPromoData
+// ("proxy_dialog", "nextPromoInfoCheckTime" strings) - proxy sponsor channel insertion.
+// The cached update object itself is the static field Lj8a;->e1 (SharedConfig); see
+// TelegramDisableAutoUpdatePatch for the write-site hook.
+val Telegram1343CheckPromoInfoInternalNormalFingerprint = Fingerprint(
+    definingClass = "Ld87;", name = "L", returnType = "V", parameters = listOf("Z"),
+)
+
+// ─── Anti-disappearing media (13.4.3) ──────────────────────────────────────────
+// MessageObject.m5(): needDrawBluredPreview-style classifier (TL_message_secret + photo/video TTL via
+// Math.max(ttl, ttl_seconds), TL_message with media.ttl_seconds != 0); same role as 13.3.1 jj.m5.
+// Called by SecretMediaViewer.h(yz6, ...) before the viewer opens.
+val Telegram1343MessageObjectIsSecretMediaNormalFingerprint = Fingerprint(
+    definingClass = "Lyz6;", name = "m5", returnType = "Z", parameters = emptyList(),
+)
+// SecretMediaViewer close: c(ZZ)Z (was e(ZZ)Z in 13.3.1). Runs the one-shot close callback field
+// o1 (iget-object v1, v0 = this) and keeps the current message in g0 (type yz6) - same layout as 13.3.1.
+val Telegram1343SecretMediaViewerCloseFingerprint = Fingerprint(
+    definingClass = "Lorg/telegram/ui/SecretMediaViewer;", name = "c", returnType = "Z",
+    parameters = listOf("Z", "Z"),
+)
+

@@ -5,7 +5,8 @@ import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
-import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY
+import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1343CheckPromoInfoInternalNormalFingerprint
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
 import app.template.patches.shared.Constants.TELEGRAM_WEB_COMPATIBILITY
 import app.template.patches.telegram.PlusUpdateButtonUpdateFingerprint
@@ -68,19 +69,54 @@ private val telegramR8UpdateObjectStoreWebFingerprint = Fingerprint(
     ),
 )
 
+// Telegram 13.4.3 (build 74031): the cached update object is Lj8a;->e1 (SharedConfig). It is
+// written from the update response handlers (j84.m / j84.s), the on-disk cache loader (j8a.s) and
+// UI dismiss handlers. Every write is turned into a nop, so the field stays null for the whole
+// process (no register is modified, unlike a "const/4 + sput-object" replacement).
+private val telegram1343UpdateObjectStoreFingerprint = Fingerprint(
+    filters = listOf(
+        fieldAccess(
+            definingClass = "Lj8a;",
+            name = "e1",
+            type = "Lorg/telegram/tgnet/TLRPC\$TL_help_appUpdate;",
+            opcode = Opcode.SPUT_OBJECT,
+        ),
+    ),
+)
+
 @Suppress("unused")
 val telegramDisableAutoUpdatePatch = bytecodePatch(
     name = "Disable auto-update",
     description = "Disables Telegram update availability, update-version storage and proxy sponsor-channel insertion.",
 ) {
     compatibleWith(
-        TELEGRAM_COMPATIBILITY,
+        TELEGRAM_COMPATIBILITY_LATEST,
         TELEGRAM_PLUS_COMPATIBILITY,
         TELEGRAM_WEB_COMPATIBILITY,
     )
     dependsOn(telegramSpoofDependency())
 
     execute {
+        val update1343Stores = telegram1343UpdateObjectStoreFingerprint.matchAllOrNull().orEmpty()
+        if (update1343Stores.isNotEmpty()) {
+            update1343Stores.forEach { match ->
+                match.instructionMatches.map { it.index }.distinct().sortedDescending().forEach { index ->
+                    val instruction = requireNotNull(match.method.implementation?.instructions?.elementAtOrNull(index)) {
+                        "13.4.3 update-cache write instruction $index disappeared before mutation"
+                    }
+                    require(instruction.opcode == Opcode.SPUT_OBJECT) {
+                        "Unexpected opcode ${instruction.opcode} for 13.4.3 update-cache write at $index"
+                    }
+                    match.method.replaceInstruction(index, "nop")
+                }
+            }
+            // Proxy sponsor channel insertion (help.getPromoData).
+            requireNotNull(Telegram1343CheckPromoInfoInternalNormalFingerprint.methodOrNull) {
+                "Failed to match 13.4.3 MessagesController.checkPromoInfoInternal"
+            }.addInstructions(0, "return-void")
+            return@execute
+        }
+
         val updateAvailable =
             TelegramR8IsAppUpdateAvailableWebFingerprint.methodOrNull
                 ?: TelegramPlus13221R8IsAppUpdateAvailableFingerprint.methodOrNull
