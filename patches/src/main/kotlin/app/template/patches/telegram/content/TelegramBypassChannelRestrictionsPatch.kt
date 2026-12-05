@@ -4,6 +4,8 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
 import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1344GetRestrictionReasonNormalFingerprint
+import app.template.patches.telegram.Telegram1344ShowSensitiveContentNormalFingerprint
 import app.template.patches.telegram.Telegram1343GetRestrictionReasonNormalFingerprint
 import app.template.patches.telegram.Telegram1343ShowSensitiveContentNormalFingerprint
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
@@ -278,8 +280,10 @@ val telegramBypassChannelRestrictionsPatch = bytecodePatch(
 
         // Telegram 13.4.3 (build 74031): same two-gate shape as 13.3.1 - E1 parses restriction
         // reasons and h5 is the sensitive-content visibility gate. Both must resolve together.
-        val current1343GetRestrictionReason = Telegram1343GetRestrictionReasonNormalFingerprint.methodOrNull
-        val current1343ShowSensitive = Telegram1343ShowSensitiveContentNormalFingerprint.methodOrNull
+        val current1343GetRestrictionReason = Telegram1344GetRestrictionReasonNormalFingerprint.methodOrNull
+            ?: Telegram1343GetRestrictionReasonNormalFingerprint.methodOrNull
+        val current1343ShowSensitive = Telegram1344ShowSensitiveContentNormalFingerprint.methodOrNull
+            ?: Telegram1343ShowSensitiveContentNormalFingerprint.methodOrNull
         if (current1343GetRestrictionReason != null || current1343ShowSensitive != null) {
             requireNotNull(current1343GetRestrictionReason) { "Missing 13.4.3 restriction-reason parser" }
                 .addInstructions(0, "const/4 v0, 0x0\nreturn-object v0")

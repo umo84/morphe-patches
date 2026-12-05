@@ -3,6 +3,7 @@ package app.template.patches.telegram.content
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
 import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1344SendScreenshotNotificationNormalFingerprint
 import app.template.patches.telegram.Telegram1343SendScreenshotNotificationNormalFingerprint
 import app.template.patches.telegram.signature.telegramSpoofDependency
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
@@ -29,7 +30,8 @@ val telegramAntiScreenshotNotificationPatch = bytecodePatch(
         // Telegram/Web use boolean dispatchers; Plus 13.2.2.1 uses the void
         // rg1.H4(User, int, Message) sender. The Plus hook returns void before
         // TL_messages_sendScreenshotNotification is constructed.
-        val currentAndroid = Telegram1343SendScreenshotNotificationNormalFingerprint.methodOrNull
+        val currentAndroid = Telegram1344SendScreenshotNotificationNormalFingerprint.methodOrNull
+            ?: Telegram1343SendScreenshotNotificationNormalFingerprint.methodOrNull
             ?: Telegram1331SendScreenshotNotificationNormalFingerprint.methodOrNull
             ?: TelegramR8SendScreenshotNotificationNormalFingerprint.methodOrNull
         val currentWeb = Telegram1331SendScreenshotNotificationWebFingerprint.methodOrNull

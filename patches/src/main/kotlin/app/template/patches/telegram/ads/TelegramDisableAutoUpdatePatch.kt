@@ -6,6 +6,7 @@ import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
 import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1344CheckPromoInfoInternalNormalFingerprint
 import app.template.patches.telegram.Telegram1343CheckPromoInfoInternalNormalFingerprint
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
 import app.template.patches.shared.Constants.TELEGRAM_WEB_COMPATIBILITY
@@ -111,7 +112,10 @@ val telegramDisableAutoUpdatePatch = bytecodePatch(
                 }
             }
             // Proxy sponsor channel insertion (help.getPromoData).
-            requireNotNull(Telegram1343CheckPromoInfoInternalNormalFingerprint.methodOrNull) {
+            requireNotNull(
+                Telegram1344CheckPromoInfoInternalNormalFingerprint.methodOrNull
+                    ?: Telegram1343CheckPromoInfoInternalNormalFingerprint.methodOrNull,
+            ) {
                 "Failed to match 13.4.3 MessagesController.checkPromoInfoInternal"
             }.addInstructions(0, "return-void")
             return@execute

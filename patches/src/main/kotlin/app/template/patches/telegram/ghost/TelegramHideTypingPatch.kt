@@ -4,6 +4,7 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
 import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1344SendTypingNormalFingerprint
 import app.template.patches.telegram.Telegram1343SendTypingNormalFingerprint
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
 import app.template.patches.shared.Constants.TELEGRAM_WEB_COMPATIBILITY
@@ -49,7 +50,8 @@ val telegramHideTypingPatch = bytecodePatch(
 
     execute {
         val currentR8Method =
-            Telegram1343SendTypingNormalFingerprint.methodOrNull
+            Telegram1344SendTypingNormalFingerprint.methodOrNull
+                ?: Telegram1343SendTypingNormalFingerprint.methodOrNull
                 ?: Telegram1331SendTypingNormalFingerprint.methodOrNull
                 ?: Telegram1331SendTypingWebFingerprint.methodOrNull
                 ?: TelegramR8SendTypingNormalFingerprint.methodOrNull

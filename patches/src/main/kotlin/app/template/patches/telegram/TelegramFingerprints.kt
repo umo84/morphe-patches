@@ -2108,3 +2108,69 @@ val Telegram1343SecretMediaViewerCloseFingerprint = Fingerprint(
     parameters = listOf("Z", "Z"),
 )
 
+// ─── Telegram 13.4.4 (Google Play build 74071, org.telegram.messenger) ─────────
+// Found with tools/dex-audit/discover.py (structure-based, see docs/UPDATING.md). R8 renamed the main
+// classes again: e87 = MessagesController, zz6 = MessageObject, a4c = UserConfig, cd6 = LongSparseArray.
+// Hooks whose class+name+signature are identical to the 13.4.3 block (Stories read receipt nza.X,
+// FileLoadOperation v64.r, SecretMediaViewer.c, update cache j8a.e1, notification owner xk7) are NOT
+// repeated here: the Telegram1343... fingerprints already match 13.4.4.
+val Telegram1344CheckPromoInfoInternalNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "L", returnType = "V",
+    parameters = listOf("Z"),
+)
+val Telegram1344DeleteMessagesByPushNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "a0", returnType = "V",
+    parameters = listOf("J", "J", "Ljava/util/ArrayList;"),
+)
+val Telegram1344DocumentIsMusicNormalFingerprint = Fingerprint(
+    definingClass = "Lzz6;", name = "K3", returnType = "Z",
+    parameters = listOf("Lorg/telegram/tgnet/TLRPC\$Document;"),
+)
+val Telegram1344GetRestrictionReasonNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "E1", returnType = "Ljava/lang/String;",
+    parameters = listOf("Ljava/util/ArrayList;"),
+)
+val Telegram1344IsChatNoForwardsNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "m2", returnType = "Z",
+    parameters = listOf("Lorg/telegram/tgnet/TLRPC\$Chat;"),
+)
+val Telegram1344IsPeerNoForwardsNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "D2", returnType = "Z",
+    parameters = listOf("J"),
+)
+val Telegram1344IsSponsoredDisabledNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "I2", returnType = "Z",
+    parameters = emptyList(),
+)
+val Telegram1344IsUserFullNoForwardsNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "P2", returnType = "Z",
+    parameters = listOf("Lorg/telegram/tgnet/TLRPC\$UserFull;"),
+)
+val Telegram1344MessageObjectIsSecretMediaNormalFingerprint = Fingerprint(
+    definingClass = "Lzz6;", name = "n5", returnType = "Z",
+    parameters = emptyList(),
+)
+val Telegram1344PremiumUserNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "E2", returnType = "Z",
+    parameters = listOf("Lorg/telegram/tgnet/TLRPC\$User;"),
+)
+val Telegram1344ProcessUpdateArrayNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "X3", returnType = "Z",
+    parameters = listOf("Ljava/util/ArrayList;", "Ljava/util/ArrayList;", "Ljava/util/ArrayList;", "Z", "I"),
+)
+val Telegram1344SendScreenshotNotificationNormalFingerprint = Fingerprint(
+    definingClass = "Lj2a;", name = "j0", returnType = "Z",
+    parameters = listOf("J", "Lzz6;", "Z"),
+)
+val Telegram1344SendTypingNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "Q4", returnType = "Z",
+    parameters = listOf("I", "I", "J", "J", "Ljava/lang/String;"),
+)
+val Telegram1344ShowSensitiveContentNormalFingerprint = Fingerprint(
+    definingClass = "Le87;", name = "h5", returnType = "Z",
+    parameters = emptyList(),
+)
+val Telegram1344UserConfigPremiumNormalFingerprint = Fingerprint(
+    definingClass = "La4c;", name = "p", returnType = "Z",
+    parameters = emptyList(),
+)

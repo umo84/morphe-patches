@@ -17,7 +17,7 @@ from dexlib import load_all
 here = os.path.dirname(os.path.abspath(__file__))
 kt = os.path.join(here, "../../patches/src/main/kotlin/app/template/patches/telegram/TelegramFingerprints.kt")
 dex_dir = sys.argv[1]
-prefix = sys.argv[2] if len(sys.argv) > 2 else "Telegram1343"
+prefix = sys.argv[2] if len(sys.argv) > 2 else "Telegram134"
 
 src = open(kt, encoding="utf-8").read()
 blocks = re.split(r"\n(?=(?:private )?val \w+ = Fingerprint\()", src)

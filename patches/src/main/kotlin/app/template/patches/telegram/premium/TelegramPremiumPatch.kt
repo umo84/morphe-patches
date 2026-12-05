@@ -3,6 +3,8 @@ package app.template.patches.telegram.premium
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
 import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1344PremiumUserNormalFingerprint
+import app.template.patches.telegram.Telegram1344UserConfigPremiumNormalFingerprint
 import app.template.patches.telegram.Telegram1343PremiumUserNormalFingerprint
 import app.template.patches.telegram.Telegram1343UserConfigPremiumNormalFingerprint
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
@@ -56,7 +58,8 @@ val telegramPremiumPatch = bytecodePatch(
         // non-null method across targets: doing so used to leave Plus without a
         // controller entitlement hook.
         val premiumUserMethod = requireNotNull(
-            Telegram1343PremiumUserNormalFingerprint.methodOrNull
+            Telegram1344PremiumUserNormalFingerprint.methodOrNull
+                ?: Telegram1343PremiumUserNormalFingerprint.methodOrNull
                 ?: Telegram1331PremiumUserNormalFingerprint.methodOrNull
                 ?: Telegram1331PremiumUserWebFingerprint.methodOrNull
                 ?: TelegramR8MessagesControllerIsPremiumUserNormalFingerprint.methodOrNull
@@ -75,7 +78,8 @@ val telegramPremiumPatch = bytecodePatch(
         // state. Plus 13.2.2.1 uses lm1.H()Z; the older Plus jm1.H()Z fingerprint remains independent. The old
         // named UserConfig fingerprint remains a legacy-only fallback.
         val userConfigPremium = requireNotNull(
-            Telegram1343UserConfigPremiumNormalFingerprint.methodOrNull
+            Telegram1344UserConfigPremiumNormalFingerprint.methodOrNull
+                ?: Telegram1343UserConfigPremiumNormalFingerprint.methodOrNull
                 ?: Telegram1331UserConfigPremiumNormalFingerprint.methodOrNull
                 ?: Telegram1331UserConfigPremiumWebFingerprint.methodOrNull
                 ?: TelegramR8UserConfigIsPremiumFingerprint.methodOrNull

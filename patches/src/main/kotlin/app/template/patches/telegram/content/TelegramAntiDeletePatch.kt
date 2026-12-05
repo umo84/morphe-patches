@@ -1,6 +1,7 @@
 package app.template.patches.telegram.content
 
 import app.morphe.patcher.Fingerprint
+import app.morphe.patcher.patch.stringOption
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.methodCall
 import com.android.tools.smali.dexlib2.Opcode
@@ -13,6 +14,8 @@ import app.template.patches.shared.Constants.TELEGRAM_WEB_COMPATIBILITY
 import app.template.patches.telegram.DeleteMessagesByPushFingerprint
 import app.template.patches.telegram.Telegram1343DeleteMessagesByPushNormalFingerprint
 import app.template.patches.telegram.Telegram1343ProcessUpdateArrayNormalFingerprint
+import app.template.patches.telegram.Telegram1344DeleteMessagesByPushNormalFingerprint
+import app.template.patches.telegram.Telegram1344ProcessUpdateArrayNormalFingerprint
 import app.template.patches.telegram.MarkMessagesAsDeletedFingerprint2
 import app.template.patches.telegram.NotificationsControllerRemoveDeletedMessagesFingerprint
 import app.template.patches.telegram.NotificationsControllerRemoveDeletedMessagesPlusFingerprint
@@ -96,6 +99,34 @@ private val deletedMessageUiLegacyFingerprint = Fingerprint(
  * Resolve the exact known variant at patch time rather than using a stale
  * LongSparseArray descriptor or silently skipping the notification hook.
  */
+/**
+ * One entry per audited Telegram (Google Play) build. [mapClass] is the androidx LongSparseArray used
+ * for the per-dialog delete map and [notificationOwner] the NotificationsController class whose
+ * `M(mapClass, boolean)V` clears notifications. Both are R8 names that tools/dex-audit/discover.py
+ * prints for a new release.
+ */
+private data class AntiDeleteBuild(
+    val processUpdateArray: Fingerprint,
+    val deleteMessagesByPush: Fingerprint,
+    val mapClass: String,
+    val notificationOwner: String,
+)
+
+private val antiDeleteBuilds = listOf(
+    // 13.4.4 (74071)
+    AntiDeleteBuild(
+        Telegram1344ProcessUpdateArrayNormalFingerprint,
+        Telegram1344DeleteMessagesByPushNormalFingerprint,
+        "Lcd6;", "Lxk7;",
+    ),
+    // 13.4.3 (74031)
+    AntiDeleteBuild(
+        Telegram1343ProcessUpdateArrayNormalFingerprint,
+        Telegram1343DeleteMessagesByPushNormalFingerprint,
+        "Lbd6;", "Lxk7;",
+    ),
+)
+
 // Backward-compatible descriptor retained for earlier Plus releases.
 @Suppress("unused")
 val telegramAntiDeletePatch = bytecodePatch(
@@ -109,15 +140,32 @@ val telegramAntiDeletePatch = bytecodePatch(
     )
     dependsOn(telegramSpoofDependency())
 
+    // Lets you apply the two independent halves separately (useful to find which one misbehaves).
+    val antiDeleteParts by stringOption(
+        key = "antiDeleteParts",
+        default = "all",
+        values = mapOf(
+            "Everything (recommended)" to "all",
+            "Only live updates (app open)" to "updates",
+            "Only push notifications (app closed)" to "push",
+        ),
+        title = "Parts to apply",
+        description = "Telegram 13.4.x only. Live updates block deletions that arrive while the app is open; " +
+            "push covers deletions delivered by a notification while it is closed.",
+        required = true,
+    ) { it == null || it in setOf("all", "updates", "push") }
+
     execute {
-        // Telegram 13.4.3 (build 74031, Google Play build). Names verified against the DEX:
+        // Telegram 13.4.x (Google Play build), see antiDeleteBuilds above. Example (13.4.3):
         //   d87 = MessagesController (X3 = processUpdateArray, a0 = deleteMessagesByPush)
-        //   bd6 = androidx LongSparseArray (f(J)Object = get, l(J)V = remove)
-        //   xk7 = NotificationsController (M(bd6, Z)V = removeDeletedMessagesFromNotifications)
-        val current1343UpdateMethod = Telegram1343ProcessUpdateArrayNormalFingerprint.methodOrNull
-        if (current1343UpdateMethod != null) {
-            val mapClass1343 = "Lbd6;"
-            val notificationOwner1343 = "Lxk7;"
+        //   bd6 = androidx LongSparseArray, xk7 = NotificationsController (M(bd6, Z)V)
+        val build1343 = antiDeleteBuilds.firstOrNull { it.processUpdateArray.methodOrNull != null }
+        val current1343UpdateMethod = build1343?.processUpdateArray?.methodOrNull
+        if (build1343 != null && current1343UpdateMethod != null) {
+            val applyUpdates1343 = (antiDeleteParts ?: "all") in setOf("all", "updates")
+            val applyPush1343 = (antiDeleteParts ?: "all") in setOf("all", "push")
+            val mapClass1343 = build1343.mapClass
+            val notificationOwner1343 = build1343.notificationOwner
             val deleteFields1343 = setOf(
                 "Lorg/telegram/tgnet/tl/TL_update\$TL_updateDeleteMessages;",
                 "Lorg/telegram/tgnet/tl/TL_update\$TL_updateDeleteChannelMessages;",
@@ -134,11 +182,13 @@ val telegramAntiDeletePatch = bytecodePatch(
             }
 
             // 1) Remote TL_updateDeleteMessages / TL_updateDeleteChannelMessages ID appends.
-            // In this build the register that holds the low half of the map key is overwritten by
-            // the `iget-object ...messages` that feeds addAll, so the old "replace addAll with
-            // map.remove(key)" trick would read a clobbered key. Instead, remove the per-dialog
-            // entry immediately BEFORE that iget (map + key registers are still intact there) and
-            // let addAll fill the now-orphaned list: nothing reaches the downstream delete map.
+            // The per-dialog ArrayList is created (and stored in the delete map bd6) just before
+            // `list.addAll(update.messages)`. Replacing that single addAll with a nop leaves the list
+            // empty, so the downstream storage delete / notification removal / UI refresh get an empty
+            // id list (MessagesStorage.markMessagesAsDeleted returns early for empty lists).
+            // A one-for-one nop cannot change register types, branch targets or instruction pairing
+            // (addAll's boolean result is unused: no move-result follows in either site).
+            if (applyUpdates1343) {
             val updateInstructions1343 = requireNotNull(current1343UpdateMethod.implementation) {
                 "13.4.3 processUpdateArray has no implementation"
             }.instructions.toList()
@@ -161,49 +211,19 @@ val telegramAntiDeletePatch = bytecodePatch(
                     "found ${appendIndexes1343.size} appends for ${matchedFields1343.joinToString()}"
             }
             appendIndexes1343.sortedDescending().forEach { addAllIndex ->
-                val igetIndex = addAllIndex - 1
-                val iget = updateInstructions1343[igetIndex]
-                require(iget.opcode == Opcode.IGET_OBJECT && iget is TwoRegisterInstruction) {
-                    "Expected iget-object feeding remote-delete addAll at instruction $igetIndex"
+                val next = updateInstructions1343.getOrNull(addAllIndex + 1)
+                require(next != null && next.opcode != Opcode.MOVE_RESULT) {
+                    "13.4.3 remote-delete addAll at $addAllIndex has a consumed result; refusing unsafe nop"
                 }
-                val lookupIndex = (igetIndex - 1 downTo 0).firstOrNull { candidate ->
-                    val reference = (updateInstructions1343[candidate] as? ReferenceInstruction)?.reference as? MethodReference
-                    reference?.definingClass == mapClass1343 && reference.name == "f" &&
-                        reference.parameterTypes == listOf("J") && reference.returnType == "Ljava/lang/Object;"
-                } ?: error("Could not resolve the delete-map lookup before addAll at instruction $addAllIndex")
-                val mapRegisters = registers1343(updateInstructions1343[lookupIndex])
-                require(mapRegisters != null && mapRegisters.size == 3 && mapRegisters.all { it <= 15 }) {
-                    "Unexpected delete-map lookup registers $mapRegisters at instruction $lookupIndex"
-                }
-                // The map and its wide key must survive until the iget.
-                val protectedRegisters = mapRegisters.toSet()
-                for (between in (lookupIndex + 1) until igetIndex) {
-                    val instruction = updateInstructions1343[between]
-                    if (instruction.opcode.setsRegister() && instruction is OneRegisterInstruction) {
-                        val written = if (instruction.opcode.setsWideRegister()) {
-                            setOf(instruction.registerA, instruction.registerA + 1)
-                        } else {
-                            setOf(instruction.registerA)
-                        }
-                        require(written.none { it in protectedRegisters }) {
-                            "Delete-map registers are overwritten before instruction $igetIndex; refusing unsafe hook"
-                        }
-                    }
-                }
-                val igetReference = (iget as ReferenceInstruction).reference as FieldReference
-                val removeCall = "invoke-virtual {v${mapRegisters[0]}, v${mapRegisters[1]}, v${mapRegisters[2]}}, " +
-                    "$mapClass1343->l(J)V"
-                val igetText = "iget-object v${iget.registerA}, v${iget.registerB}, " +
-                    "${igetReference.definingClass}->${igetReference.name}:${igetReference.type}"
-                // replaceInstruction keeps any branch label on this slot (the existing-entry path
-                // jumps straight to the iget), so both paths run the removal.
-                current1343UpdateMethod.replaceInstruction(igetIndex, removeCall + "\n" + igetText)
+                current1343UpdateMethod.replaceInstruction(addAllIndex, "nop")
+            }
             }
 
             // 2) MESSAGE_DELETED push: deleteMessagesByPush queues the storage delete. Its only
             // caller is the push handler, so it can safely return immediately.
-            requireNotNull(Telegram1343DeleteMessagesByPushNormalFingerprint.methodOrNull) {
-                "Failed to match 13.4.3 MessagesController.deleteMessagesByPush"
+            if (applyPush1343) {
+            requireNotNull(build1343.deleteMessagesByPush.methodOrNull) {
+                "Failed to match MessagesController.deleteMessagesByPush"
             }.addInstructions(0, "return-void")
 
             // 3) MESSAGE_DELETED push: drop the notification removal (false-flag call). The
@@ -235,6 +255,7 @@ val telegramAntiDeletePatch = bytecodePatch(
                 "Expected one false-flag delete notification call; found ${falseFlagCalls1343.size}"
             }
             pushDeleteMethod1343.replaceInstruction(falseFlagCalls1343.single(), "nop")
+            }
             return@execute
         }
 

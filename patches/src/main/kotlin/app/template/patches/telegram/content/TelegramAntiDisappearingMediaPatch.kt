@@ -11,6 +11,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstructio
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1344MessageObjectIsSecretMediaNormalFingerprint
 import app.template.patches.telegram.Telegram1343MessageObjectIsSecretMediaNormalFingerprint
 import app.template.patches.telegram.Telegram1343SecretMediaViewerCloseFingerprint
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
@@ -104,8 +105,19 @@ val telegramAntiDisappearingMediaPatch = bytecodePatch(
     )
 
     execute {
-        val currentR8Methods = listOf(
+        val current134xMethods = listOf(
+            Telegram1344MessageObjectIsSecretMediaNormalFingerprint,
             Telegram1343MessageObjectIsSecretMediaNormalFingerprint,
+        ).mapNotNull { it.methodOrNull }.filter { method ->
+            // R8 reuses short names between releases, so a fingerprint written for another build can
+            // match an unrelated method (13.4.4's zz6.n5 also exists in 13.4.3). The real classifier
+            // reads Message.media.ttl_seconds.
+            method.implementation?.instructions?.any { instruction ->
+                ((instruction as? ReferenceInstruction)?.reference as? FieldReference)?.name == "ttl_seconds"
+            } == true
+        }
+
+        val currentR8Methods = current134xMethods + listOf(
             Telegram1331MessageObjectIsSecretMediaNormalFingerprint,
             Telegram1331MessageObjectIsSecretMediaWebFingerprint,
             TelegramR8MessageObjectIsSecretMediaStaticNormalFingerprint,
@@ -138,6 +150,8 @@ val telegramAntiDisappearingMediaPatch = bytecodePatch(
                 "Lorg/telegram/messenger/jj;", "Lorg/telegram/messenger/fj;",
                 // Telegram 13.4.3 (build 74031) MessageObject.
                 "Lyz6;",
+                // Telegram 13.4.4 (build 74071) MessageObject.
+                "Lzz6;",
             )
         require(
             current1331 || (currentR8Methods.size == 3 && legacyMethods.isEmpty()) ||

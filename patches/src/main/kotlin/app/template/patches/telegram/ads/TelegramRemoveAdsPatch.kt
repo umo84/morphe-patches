@@ -4,6 +4,7 @@ import app.morphe.patcher.Fingerprint
 import app.morphe.patcher.extensions.InstructionExtensions.addInstructions
 import app.morphe.patcher.patch.bytecodePatch
 import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1344IsSponsoredDisabledNormalFingerprint
 import app.template.patches.telegram.Telegram1343IsSponsoredDisabledNormalFingerprint
 import app.template.patches.shared.Constants.TELEGRAM_PLUS_COMPATIBILITY
 import app.template.patches.shared.Constants.TELEGRAM_WEB_COMPATIBILITY
@@ -63,7 +64,8 @@ val telegramRemoveAdsPatch = bytecodePatch(
         // Keep only independently identified controller/ad-loader hooks below.
 
         val currentControllerMethod =
-            Telegram1343IsSponsoredDisabledNormalFingerprint.methodOrNull
+            Telegram1344IsSponsoredDisabledNormalFingerprint.methodOrNull
+                ?: Telegram1343IsSponsoredDisabledNormalFingerprint.methodOrNull
                 ?: Telegram1331IsSponsoredDisabledNormalFingerprint.methodOrNull
                 ?: Telegram1331IsSponsoredDisabledWebFingerprint.methodOrNull
                 ?: TelegramR8MessagesControllerIsSponsoredDisabledNormalFingerprint.methodOrNull

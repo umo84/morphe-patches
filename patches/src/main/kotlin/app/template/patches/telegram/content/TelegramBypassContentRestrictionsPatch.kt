@@ -7,6 +7,9 @@ import app.morphe.patcher.extensions.InstructionExtensions.replaceInstruction
 import app.morphe.patcher.fieldAccess
 import app.morphe.patcher.patch.bytecodePatch
 import app.template.patches.shared.Constants.TELEGRAM_COMPATIBILITY_LATEST
+import app.template.patches.telegram.Telegram1344IsChatNoForwardsNormalFingerprint
+import app.template.patches.telegram.Telegram1344IsUserFullNoForwardsNormalFingerprint
+import app.template.patches.telegram.Telegram1344IsPeerNoForwardsNormalFingerprint
 import app.template.patches.telegram.Telegram1343IsChatNoForwardsNormalFingerprint
 import app.template.patches.telegram.Telegram1343IsUserFullNoForwardsNormalFingerprint
 import app.template.patches.telegram.Telegram1343IsPeerNoForwardsNormalFingerprint
@@ -101,6 +104,9 @@ val telegramBypassContentRestrictionsPatch = bytecodePatch(
 
     execute {
         val currentR8Methods = listOf(
+            Telegram1344IsChatNoForwardsNormalFingerprint,
+            Telegram1344IsUserFullNoForwardsNormalFingerprint,
+            Telegram1344IsPeerNoForwardsNormalFingerprint,
             Telegram1343IsChatNoForwardsNormalFingerprint,
             Telegram1343IsUserFullNoForwardsNormalFingerprint,
             Telegram1343IsPeerNoForwardsNormalFingerprint,

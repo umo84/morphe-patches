@@ -45,10 +45,10 @@ Disable auto-update, Disable telemetry and analytics, Disable channel switching 
 * Telegram Web / Plus were not audited.
 
 ## Anti-delete on 13.4.3 (how it works)
-* `d87.X3` (processUpdateArray): before the `iget-object ...messages` that feeds each of the two remote-delete
-  `ArrayList.addAll` calls, the per-dialog entry is removed from the delete map (`bd6.l(J)V`, androidx
-  LongSparseArray remove). The old trick of replacing `addAll` itself cannot be used: in this build the
-  low half of the map key register is overwritten by that `iget`.
+* `d87.X3` (processUpdateArray): each of the two remote-delete `ArrayList.addAll(update.messages)` calls
+  (normal + channel) is replaced by a single `nop`, so the per-dialog id list stays empty and nothing is
+  deleted downstream. (An earlier build replaced one instruction by two and crashed at launch, so this
+  deliberately uses a one-for-one replacement that cannot affect register types or branch targets.)
 * `d87.a0(JJArrayList)V` (deleteMessagesByPush, only called by the MESSAGE_DELETED push handler): `return-void`.
 * `PushListenerController.lambda$processRemoteMessage$6`: the false-flag `xk7.M(bd6, Z)V` call
   (removeDeletedMessagesFromNotifications) is replaced by `nop`; the READ_REACTION call (flag true) is kept.
@@ -56,3 +56,11 @@ Disable auto-update, Disable telemetry and analytics, Disable channel switching 
 
 ## Not verified
 Not compiled (no Gradle/Kotlin in the audit sandbox) and not run through the Morphe patcher.
+
+## 13.4.4 (build 74071)
+Found with `tools/dex-audit/discover.py`. Renames vs 13.4.3: MessagesController `d87`->`e87`, MessageObject
+`yz6`->`zz6`, UserConfig `b4c`->`a4c`, delete map `bd6`->`cd6`; many method names shifted by one
+(e.g. `J2`->`I2`, `F2`->`E2`, `m5`->`n5`, `J3`->`K3`). Unchanged: Stories receipt (`nza.X`), FileLoadOperation
+(`v64.r`), SecretMediaViewer (`c(ZZ)Z`, fields `o1`/`g0`), update cache `j8a.e1`, NotificationsController `xk7`.
+Register-level assumptions of the push hook and the viewer hook were re-checked and are identical to 13.4.3.
+Anti-delete now has a "Parts to apply" option (everything / live updates only / push only) for troubleshooting.
