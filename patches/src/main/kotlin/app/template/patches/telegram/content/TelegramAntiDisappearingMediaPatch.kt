@@ -144,8 +144,10 @@ val telegramAntiDisappearingMediaPatch = bytecodePatch(
             needDrawBluredPreviewFingerprint,
         ).mapNotNull { it.methodOrNull }
 
+        // The classifier is `m5` in 13.3.1 / 13.4.3 but `n5` in 13.4.4 (R8 renames it per build), so the
+        // method name is not checked; the owner class set plus the ttl_seconds body check identify it.
         val current1331 = currentR8Methods.size == 1 &&
-            currentR8Methods.single().name == "m5" &&
+            currentR8Methods.single().name in setOf("m5", "n5") &&
             currentR8Methods.single().definingClass in setOf(
                 "Lorg/telegram/messenger/jj;", "Lorg/telegram/messenger/fj;",
                 // Telegram 13.4.3 (build 74031) MessageObject.
